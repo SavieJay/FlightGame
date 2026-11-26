@@ -79,6 +79,31 @@ export function createScenery(terrain) {
     if (!treeIndex.has(key)) treeIndex.set(key, []);
     treeIndex.get(key).push({ x, z, top, radius: 3.4 * scale });
   }
+  // Undergrowth and boulders: small faceted bushes on the grass and rocks on the steeper ground,
+  // so the slopes read at drop-run height instead of as bare triangles.
+  const bushes = [];
+  const boulders = [];
+  for (let attempt = 0; attempt < 90000 && bushes.length < 14000; attempt += 1) {
+    const x = (random() * 2 - 1) * half;
+    const z = (random() * 2 - 1) * half;
+    const h = terrain.heightAt(x, z);
+    if (h < 6 || h > 700 || terrain.isPadded(x, z)) continue;
+    if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < VOLCANO.radius * 0.45) continue;
+    const slope = terrain.slopeAt(x, z);
+    const scale = 1 + random() * 1.6;
+    if (slope > 0.3) {
+      if (random() < 0.5) boulders.push({ x, y: h - 0.3, z, yaw: random() * 6.28, sx: scale * 1.4, sy: scale * 0.9, sz: scale * 1.2, colour: new THREE.Color(0.55 + random() * 0.15, 0.52 + random() * 0.12, 0.47 + random() * 0.1).getHex() });
+    } else if (random() < 0.55 + terrain.forestDensity(x, z) * 0.4) {
+      const g = 0.75 + random() * 0.35;
+      bushes.push({ x, y: h - 0.2, z, yaw: random() * 6.28, sx: scale, sy: scale * 0.7, sz: scale, colour: new THREE.Color(0.32 * g, 0.55 * g, 0.24 * g).getHex() });
+    }
+  }
+  const bushMesh = instanced(new THREE.IcosahedronGeometry(1.2, 0), new THREE.MeshLambertMaterial({ flatShading: true }), bushes);
+  bushMesh.receiveShadow = true;
+  const boulderMesh = instanced(new THREE.DodecahedronGeometry(1.1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), boulders);
+  boulderMesh.castShadow = true;
+  group.add(bushMesh, boulderMesh);
+
   for (const [geometry, records] of [[pineGeometry(), pines], [broadleafGeometry(), broadleaves], [palmGeometry(), palms]]) {
     const mesh = instanced(geometry, vertexColoured, records);
     mesh.castShadow = true;

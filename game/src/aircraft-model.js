@@ -26,6 +26,28 @@ function lathedFuselage() {
   return geometry;
 }
 
+/**
+ * A straight wing panel with a faceted 12% airfoil section: rounded leading edge toward -z, thin
+ * trailing edge, slight camber, spanning x from -span/2 to span/2.
+ */
+function airfoilPanel(span, chord, thickness = 0.12) {
+  const shape = new THREE.Shape();
+  const steps = 9;
+  const point = (u, upper) => {
+    const yt = 5 * thickness * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4) * chord;
+    const yc = 0.025 * chord * 4 * u * (1 - u);
+    return [chord / 2 - u * chord, yc + (upper ? yt : -yt)];
+  };
+  const spacing = (k) => (1 - Math.cos((k / steps) * Math.PI)) / 2; // denser at the nose and tail
+  shape.moveTo(...point(1, true));
+  for (let k = steps - 1; k >= 0; k -= 1) shape.lineTo(...point(spacing(k), true));
+  for (let k = 1; k <= steps; k += 1) shape.lineTo(...point(spacing(k), false));
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: false });
+  geometry.rotateY(Math.PI / 2);   // extrusion along +x, leading edge toward -z
+  geometry.translate(-span / 2, 0, 0);
+  return geometry;
+}
+
 function registrationTexture(text, colour) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 64;
@@ -45,7 +67,7 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
   const livery = LIVERIES[liveryName] ?? LIVERIES.halcyon;
   const root = new THREE.Group();
   root.name = `aircraft-${liveryName}`;
-  const mat = (colour, extra = {}) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.55, metalness: 0.08, flatShading: true, ...extra });
+  const mat = (colour, extra = {}) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.42, metalness: 0.12, flatShading: true, ...extra });
   const bodyMat = mat(livery.body);
   const stripeMat = mat(livery.stripe);
   const trimMat = mat(livery.trim);
@@ -86,12 +108,12 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
 
   // The high wing, its tips and the struts.
   const wingSpan = 11.2;
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(wingSpan, 0.2, 1.65), mat(livery.wing));
+  const wing = new THREE.Mesh(airfoilPanel(wingSpan, 1.65), mat(livery.wing));
   wing.position.set(0, 0.98, -1.0);
   wing.castShadow = true;
   root.add(wing);
   for (const side of [-1, 1]) {
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 1.66), mat(livery.tip));
+    const tip = new THREE.Mesh(airfoilPanel(0.9, 1.65), mat(livery.tip));
     tip.position.set(side * (wingSpan / 2 + 0.45), 0.98, -1.0);
     root.add(tip);
     const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 5), metalMat);
@@ -108,7 +130,7 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
   for (const side of [-1, 1]) {
     const hinge = new THREE.Group();
     hinge.position.set(side * 3.7, 0.98, -0.18);
-    const surface = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.12, 0.42), mat(livery.wing));
+    const surface = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.05, 0.42), mat(livery.wing));
     surface.position.z = 0.21;
     hinge.add(surface);
     root.add(hinge);
@@ -118,7 +140,7 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
   for (const side of [-1, 1]) {
     const hinge = new THREE.Group();
     hinge.position.set(side * 1.45, 0.92, -0.18);
-    const surface = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.4), mat(livery.wing));
+    const surface = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.4), mat(livery.wing));
     surface.position.z = 0.2;
     hinge.add(surface);
     root.add(hinge);
@@ -126,7 +148,7 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
   }
 
   // Tail: stabiliser with elevator, fin with rudder.
-  const stabiliser = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.12, 0.9), bodyMat);
+  const stabiliser = new THREE.Mesh(airfoilPanel(4.0, 0.9, 0.1), bodyMat);
   stabiliser.position.set(0, 0.15, 3.85);
   root.add(stabiliser);
   const elevator = new THREE.Group();
@@ -208,6 +230,27 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
   landingLight.target.position.set(-0.9, -6, -60);
   landingLight.visible = false;
   root.add(landingLight, landingLight.target);
+
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.5, 6), metalMat);
+  exhaust.rotation.x = Math.PI / 2 - 0.4;
+  exhaust.position.set(0.35, -0.62, -2.9);
+  root.add(exhaust);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.025, 0.7, 4), darkMat);
+  antenna.position.set(0, 1.35, 0.6);
+  antenna.rotation.x = -0.35;
+  root.add(antenna);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
+  beacon.position.set(0, -0.86, 0.2);
+  root.add(beacon);
+  for (const side of [-1, 1]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.85, 0.04), darkMat);
+    door.position.set(side * 0.81, 0.05, 0.05);
+    root.add(door);
+    const step = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.03, 0.18), metalMat);
+    step.position.set(side * 0.95, -0.75, -0.4);
+    root.add(step);
+    exterior.push(door);
+  }
 
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   strobe.position.set(0, 2.15, 4.4);

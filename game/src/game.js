@@ -21,6 +21,33 @@ import { createControls } from './controls.js';
 import { createAudio } from './audio.js';
 import { createMenus } from './menu.js';
 
+/**
+ * A soft sky-and-ground light probe for the painted aircraft and the rings: a blue zenith, a
+ * bright horizon and a green ground, prefiltered once so glossy paint picks up the world.
+ */
+function skyEnvironment(renderer) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, '#4f86c9');
+  g.addColorStop(0.46, '#dfe8ee');
+  g.addColorStop(0.5, '#f4ead6');
+  g.addColorStop(0.56, '#8fa36a');
+  g.addColorStop(1, '#4d5d36');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromEquirectangular(texture);
+  pmrem.dispose();
+  texture.dispose();
+  return target.texture;
+}
+
 export function createGame() {
   const canvas = document.getElementById('view');
   const hudCanvas = document.getElementById('hud');
@@ -33,6 +60,8 @@ export function createGame() {
   renderer.toneMappingExposure = 1.05;
 
   const scene = new THREE.Scene();
+  scene.environment = skyEnvironment(renderer);
+  scene.environmentIntensity = 0.6;
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
   scene.add(camera);
 
