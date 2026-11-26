@@ -68,6 +68,7 @@ export function createFlightModel() {
       return;
     }
     state.time += dt;
+    state.fuelScale = env.fuelScale ?? 1;
     updateAxes();
 
     // Engine and fuel.
@@ -330,6 +331,8 @@ export function createFlightModel() {
       flaps: state.flaps,
       fuel: state.fuel / AIRCRAFT.fuelCapacity,
       fuelGal: state.fuel * UNITS.GAL,
+      // Minutes of fuel left at the present throttle.
+      endurance: state.fuel / Math.max(1e-6, (AIRCRAFT.fuelBurnIdle + (AIRCRAFT.fuelBurnFull - AIRCRAFT.fuelBurnIdle) * state.throttle) * (state.fuelScale ?? 1)) / 60,
       engine: state.engine,
       airframe: state.airframe,
       stalled: state.stalled,

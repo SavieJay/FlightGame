@@ -37,7 +37,7 @@ Hand-in (writes `game/`, `screenshots/` and `dossier.json` to `$MAKEFUN_OUTPUT_D
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-Screenshots are real renders taken with `node tools/shoot.mjs screenshots cover:1-coastal-ring-run.jpg ...`,
+Screenshots are real renders taken with `node tools/shoot.mjs screenshots cover:1-coastal-ring-run.jpg cockpit:2-dusk-landing-cockpit.jpg drop:3-supply-drop-bullseye.jpg survey:4-ember-survey.jpg`,
 which opens `game/index.html?shot=<scene>` in headless Chromium.
 
 ## Layout

@@ -180,6 +180,26 @@ export function createTerrain() {
     return approachCap(x, z).weight > 0.3;
   }
 
+  // Patchwork farmland on the gentle ground around Gullhaven and Halcyon Field: a slanted grid of
+  // fields, each a crop picked by a hash of its cell, with a few left as meadow.
+  const crops = [0xd8c25e, 0x93c04f, 0x9c7a52, 0xb9cf6a, 0xc9a24a, 0x7fae46].map((c) => new THREE.Color(c));
+  const farmCentres = [{ x: VILLAGE.x, z: VILLAGE.z, r: 1150 }, { x: AIRFIELDS[0].x + 380, z: AIRFIELDS[0].z + 250, r: 1250 }];
+  function farmland(x, z, h, slope) {
+    if (h < 4 || h > 140 || slope > 0.1) return null;
+    let near = 0;
+    for (const c of farmCentres) near = Math.max(near, 1 - Math.hypot(x - c.x, z - c.z) / c.r);
+    if (near <= 0) return null;
+    for (const field of AIRFIELDS) {
+      const frame = runwayFrame(field, x, z);
+      if (Math.abs(frame.along) < field.length / 2 + 260 && Math.abs(frame.across) < field.width / 2 + 230) return null;
+    }
+    const u = (x * 0.94 + z * 0.34) / 150;
+    const v = (z * 0.94 - x * 0.34) / 110;
+    const hash = Math.abs(Math.sin(Math.floor(u) * 127.1 + Math.floor(v) * 311.7) * 43758.5453) % 1;
+    if (hash > 0.35 + near * 0.6) return null;
+    return crops[Math.floor(hash * 997) % crops.length];
+  }
+
   const mesh = buildMesh();
 
   function buildMesh() {
@@ -218,6 +238,12 @@ export function createTerrain() {
         tint.copy(slope > 0.62 ? palette.rockDark : palette.rock);
       } else {
         const forest = isPadded(x, z) ? 0 : forestDensity(x, z);
+        const farm = farmland(x, z, h, slope);
+        if (farm) {
+          tint.copy(farm);
+          const shade = 0.95 + jitter() * 0.08;
+          return [tint.r * shade, tint.g * shade, tint.b * shade];
+        }
         const meadow = smoothstep(0.2, 0.62, detailNoise(x / 900 + 31, z / 900 - 17)) * (1 - forest);
         tint.copy(palette.grass).lerp(palette.grassDark, smoothstep(-0.4, 0.6, wobble)).lerp(palette.meadow, meadow * 0.75).lerp(palette.forest, forest * 0.85);
         if (h > 420) tint.lerp(palette.rock, smoothstep(420, 640, h) * 0.6);

@@ -23,6 +23,8 @@ export function createCameraRig(camera, terrain) {
   let flybyAge = Infinity;
   const orbit = { radius: 24, height: 6, speed: 0.12, angle: null };
   const fixed = { position: new THREE.Vector3(), target: null };
+  /** A standing offset of the chase camera: swing (radians) round the aircraft, tilt, and distance scale. */
+  const bias = { yaw: 0, pitch: 0, distance: 1, lookDown: 0 };
 
   function setMode(next) {
     mode = next;
@@ -43,7 +45,7 @@ export function createCameraRig(camera, terrain) {
 
     if (mode === 'cockpit') {
       camera.position.copy(EYE).applyQuaternion(craft.quaternion).add(craft.position);
-      euler.set(look.pitch - 0.06, look.yaw, 0, 'YXZ');
+      euler.set(look.pitch - 0.11, look.yaw, 0, 'YXZ');
       lookQ.setFromEuler(euler);
       camera.quaternion.copy(craft.quaternion).multiply(lookQ);
       camera.up.copy(worldUp);
@@ -90,15 +92,16 @@ export function createCameraRig(camera, terrain) {
     // Chase: trail a spring-smoothed copy of the aircraft's attitude.
     if (!ready) { smoothQ.copy(craft.quaternion); ready = true; }
     smoothQ.slerp(craft.quaternion, 1 - Math.exp(-dt * 3.2));
-    euler.set(look.pitch * 0.8, look.yaw, 0, 'YXZ');
+    euler.set(look.pitch * 0.8 + bias.pitch, look.yaw + bias.yaw, 0, 'YXZ');
     lookQ.setFromEuler(euler);
-    offset.set(0, CAMERA.chaseHeight, CAMERA.chaseDistance).applyQuaternion(lookQ).applyQuaternion(smoothQ);
+    offset.set(0, CAMERA.chaseHeight, CAMERA.chaseDistance * bias.distance).applyQuaternion(lookQ).applyQuaternion(smoothQ);
     position.copy(craft.position).add(offset);
     keepAboveGround(position, 1.6);
     camera.position.copy(position);
     tmpUp.set(0, 1, 0).applyQuaternion(smoothQ).lerp(worldUp, 0.55).normalize();
     camera.up.copy(tmpUp);
     target.set(0, 1.4, -9).applyQuaternion(craft.quaternion).add(craft.position);
+    target.y -= bias.lookDown;
     camera.lookAt(target);
   }
 
@@ -107,6 +110,7 @@ export function createCameraRig(camera, terrain) {
     setMode,
     get mode() { return mode; },
     orbit,
+    bias,
     /** Hold the camera at a point, watching `target` (or the aircraft when none). */
     setFixed(position, target = null) {
       fixed.position.copy(position);

@@ -13,6 +13,36 @@ function parachuteTexture() {
   return texture;
 }
 
+/**
+ * One step of a crate's fall: free fall for a second, then the canopy opens over 0.8 s and drag
+ * pulls it toward the wind's velocity and a gentle sink. Shared by the real crates and the
+ * impact predictor so the HUD's marker is exactly where a crate released now would land.
+ */
+export function advanceCrate(body, dt, wind) {
+  body.age += dt;
+  const open = Math.min(1, Math.max(0, (body.age - 1.0) / 0.8));
+  const drag = 0.08 + open * 1.6;
+  body.velocity.x += (wind.x - body.velocity.x) * drag * dt;
+  body.velocity.z += (wind.z - body.velocity.z) * drag * dt;
+  body.velocity.y += (-9.81 - body.velocity.y * drag * 1.3) * dt;
+  body.position.addScaledVector(body.velocity, dt);
+  return open;
+}
+
+/** Where a crate released at `position` with `velocity` would touch down, or null if beyond a minute. */
+export function predictLanding(terrain, position, velocity, wind) {
+  const body = { position: position.clone(), velocity: velocity.clone(), age: 0 };
+  for (let i = 0; i < 1200; i += 1) {
+    advanceCrate(body, 0.05, wind);
+    const ground = Math.max(terrain.heightAt(body.position.x, body.position.z), 0);
+    if (body.position.y <= ground + 0.55) {
+      body.position.y = ground;
+      return { point: body.position, seconds: body.age };
+    }
+  }
+  return null;
+}
+
 export function createCargo(scene, terrain) {
   const group = new THREE.Group();
   group.name = 'cargo';
@@ -44,7 +74,7 @@ export function createCargo(scene, terrain) {
     root.add(box, chute);
     root.position.copy(position);
     group.add(root);
-    const crate = { root, chute, velocity: velocity.clone(), age: 0, landed: false, landing: null };
+    const crate = { root, chute, velocity: velocity.clone(), position: root.position, age: 0, landed: false, landing: null };
     crates.push(crate);
     return crate;
   }
@@ -54,14 +84,8 @@ export function createCargo(scene, terrain) {
     const landed = [];
     for (const crate of crates) {
       if (crate.landed) continue;
-      crate.age += dt;
-      const open = Math.min(1, Math.max(0, (crate.age - 1.0) / 0.8));
+      const open = advanceCrate(crate, dt, wind);
       crate.chute.scale.setScalar(0.01 + open * 0.99);
-      const drag = 0.08 + open * 1.6;
-      crate.velocity.x += ((wind.x - crate.velocity.x) * drag) * dt;
-      crate.velocity.z += ((wind.z - crate.velocity.z) * drag) * dt;
-      crate.velocity.y += (-9.81 - crate.velocity.y * drag * 1.3) * dt;
-      crate.root.position.addScaledVector(crate.velocity, dt);
       crate.root.rotation.y += dt * 0.4 * open;
       const ground = Math.max(terrain.heightAt(crate.root.position.x, crate.root.position.z), 0);
       if (crate.root.position.y <= ground + 0.55) {

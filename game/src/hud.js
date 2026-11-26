@@ -29,13 +29,24 @@ export function createHud(canvas, terrain) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
+  /** HUD text with a dark outline, so it reads over bright sky and terrain alike. */
   function text(str, x, y, size, colour = WHITE, align = 'left', weight = 700) {
     ctx.font = `${weight} ${size}px ${FONT}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
+    const blur = ctx.shadowBlur;
+    ctx.shadowBlur = 0;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.5, size * 0.2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.62)';
+    ctx.strokeText(str, x, y);
+    ctx.shadowBlur = blur;
     ctx.fillStyle = colour;
     ctx.fillText(str, x, y);
   }
+
+  /** Green when healthy, amber when worn, red when failing. */
+  const health = (fraction) => (fraction > 0.75 ? GREEN : fraction > 0.4 ? AMBER : RED);
 
   function panel(x, y, w, h, radius = 10, alpha = 0.55) {
     ctx.beginPath();
@@ -126,9 +137,11 @@ export function createHud(canvas, terrain) {
     ctx.stroke();
     text(Math.round(value).toLocaleString('en-US'), x + 2, boxY + 1, 22, '#eaffef', 'center');
     glow(false);
-    text(title, x, y0 - 12, 13, AMBER, 'center');
-    text(unit, x, y0 + h + 13, 12, AMBER, 'center');
-    if (sub) text(sub, x, y0 + h + 31, 13, WHITE, 'center', 600);
+    panel(x - w / 2, y0 - 26, w, 22, 6, 0.72);
+    text(title, x, y0 - 15, 13, AMBER, 'center', 800);
+    panel(x - w / 2, y0 + h + 4, w, sub ? 38 : 20, 6, 0.72);
+    text(unit, x, y0 + h + 14, 12, AMBER, 'center', 800);
+    if (sub) text(sub, x, y0 + h + 31, 13, WHITE, 'center', 700);
   }
 
   function flightPathMarker(camera, craft) {
@@ -175,9 +188,10 @@ export function createHud(canvas, terrain) {
 
   function missionCard(info) {
     if (!info) return;
-    const w = 340;
+    const w = 380;
     panel(16, 16, w, 92, 12, 0.6);
     text(info.title.toUpperCase(), 32, 36, 16, AMBER, 'left', 800);
+    if (info.score) text(`SCORE ${info.score.toLocaleString('en-US')}`, 16 + w - 16, 60, 14, '#ffd34d', 'right', 800);
     text(info.objective, 32, 60, 14, WHITE, 'left', 600);
     text(`⏱ ${formatTime(info.elapsed)}`, 32, 86, 14, '#cfe8ff', 'left', 600);
     if (info.cratesLeft > 0) text(`CRATES ${'■'.repeat(info.cratesLeft)}`, 120, 86, 14, '#ff9a5c', 'left', 700);
@@ -243,29 +257,94 @@ export function createHud(canvas, terrain) {
   }
 
   function systems(readout, top, smoke) {
-    const w = 196;
+    const w = 220;
     const x = width - w - 16;
-    const rows = 7;
-    const h = rows * 24 + 16;
-    panel(x, top, w, h, 10, 0.55);
-    let y = top + 20;
+    const rows = 8;
+    const h = rows * 23 + 14;
+    panel(x, top, w, h, 10, 0.6);
+    let y = top + 19;
+    const barX = x + 96;
+    const barW = 62;
     const bar = (labelText, fraction, valueText, colour) => {
-      text(labelText, x + 12, y, 12, AMBER, 'left', 700);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(x + 74, y - 5, 72, 10);
+      text(labelText, x + 12, y, 12, AMBER, 'left', 800);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(barX, y - 5, barW, 10);
       ctx.fillStyle = colour;
-      ctx.fillRect(x + 74, y - 5, 72 * Math.max(0, Math.min(1, fraction)), 10);
+      ctx.fillRect(barX, y - 5, barW * Math.max(0, Math.min(1, fraction)), 10);
       text(valueText, x + w - 10, y, 12, WHITE, 'right', 700);
-      y += 24;
+      y += 23;
+    };
+    const row = (labelText, valueText, colour = WHITE) => {
+      text(labelText, x + 12, y, 12, AMBER, 'left', 800);
+      text(valueText, x + w - 10, y, 13, colour, 'right', 700);
+      y += 23;
     };
     bar('THROTTLE', readout.throttle, `${Math.round(readout.throttle * 100)}%`, '#7fd1ff');
-    bar('FUEL', readout.fuel, `${readout.fuelGal.toFixed(1)} G`, readout.fuel < 0.15 ? RED : GREEN);
-    bar('ENGINE', readout.engine, `${Math.round(readout.engine * 100)}%`, readout.engine < 0.5 ? RED : GREEN);
-    bar('AIRFRAME', readout.airframe, `${Math.round(readout.airframe * 100)}%`, readout.airframe < 0.5 ? RED : GREEN);
-    text('FLAPS', x + 12, y, 12, AMBER); text(AIRCRAFT.flapNames[readout.flaps], x + w - 10, y, 13, WHITE, 'right'); y += 24;
-    text('LOAD', x + 12, y, 12, AMBER); text(`${readout.load.toFixed(1)} G`, x + w - 10, y, 13, readout.load > 4 ? RED : WHITE, 'right'); y += 24;
-    text(readout.brakes ? 'BRAKES SET' : smoke ? 'SMOKE ON' : 'AGL', x + 12, y, 12, readout.brakes ? RED : AMBER);
-    text(`${Math.round(readout.agl).toLocaleString('en-US')} FT`, x + w - 10, y, 13, WHITE, 'right');
+    bar('FUEL', readout.fuel, `${readout.fuelGal.toFixed(1)} G`, health(readout.fuel * 2.2));
+    row('ENDURANCE', readout.fuel <= 0 ? 'DRY' : `${Math.floor(readout.endurance)} MIN @ ${Math.round(readout.throttle * 100)}%`, readout.endurance < 2 ? RED : WHITE);
+    bar('ENGINE', readout.engine, `${Math.round(readout.engine * 100)}%`, health(readout.engine));
+    bar('AIRFRAME', readout.airframe, `${Math.round(readout.airframe * 100)}%`, health(readout.airframe));
+    row('FLAPS', AIRCRAFT.flapNames[readout.flaps]);
+    row('LOAD', `${readout.load.toFixed(1)} G`, readout.load > 4 ? RED : WHITE);
+    row(readout.brakes ? 'BRAKES SET' : smoke ? 'SMOKE ON' : 'AGL', `${Math.round(readout.agl).toLocaleString('en-US')} FT`);
+  }
+
+  /** The supply-drop sight: where a crate released now would land, a ring and cross on the ground. */
+  function impactMarker(camera, info) {
+    if (!info?.impact) return;
+    projected.copy(info.impact).project(camera);
+    if (projected.z > 1) return;
+    const x = (projected.x * 0.5 + 0.5) * width;
+    const y = (-projected.y * 0.5 + 0.5) * height;
+    if (x < 0 || x > width || y < 0 || y > height) return;
+    const onTarget = info.target && Math.hypot(info.impact.x - info.target.x, info.impact.z - info.target.z) < 25;
+    const colour = onTarget ? '#7dffb0' : '#ff9a5c';
+    glow(true, onTarget ? 'rgba(125,255,176,0.8)' : 'rgba(255,154,92,0.8)');
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 16, 0, Math.PI * 2);
+    ctx.moveTo(x - 26, y); ctx.lineTo(x - 8, y);
+    ctx.moveTo(x + 8, y); ctx.lineTo(x + 26, y);
+    ctx.moveTo(x, y - 26); ctx.lineTo(x, y - 8);
+    ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 26);
+    ctx.stroke();
+    glow(false);
+    text(onTarget ? 'DROP NOW' : 'CRATE LANDS', x, y + 40, 13, colour, 'center', 800);
+  }
+
+  /** The big result card: a graded landing, a crash and its cause, or a mission result. */
+  function resultCard(card, time) {
+    if (!card) return;
+    const age = time - card.at;
+    if (age < 0 || age > (card.hold ?? 7)) return;
+    ctx.globalAlpha = Math.min(1, age * 4, ((card.hold ?? 7) - age) * 2);
+    const w = Math.min(width * 0.62, 800);
+    const h = 196;
+    const x = width / 2 - w / 2;
+    const y = height * 0.13;
+    panel(x, y, w, h, 18, 0.74);
+    const medalColour = { gold: '#ffd24a', silver: '#dfe6ee', bronze: '#e39a5b', crash: '#ff5a47' }[card.medal] ?? '#9fb3c4';
+    const cx = x + 98;
+    const cy = y + h / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+    ctx.fillStyle = medalColour;
+    ctx.shadowColor = medalColour;
+    ctx.shadowBlur = 24;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    text(card.glyph ?? '★', cx, cy + 3, 54, 'rgba(30,20,0,0.85)', 'center', 900);
+    const tx = x + 180;
+    text(card.title, tx, y + 62, 50, medalColour, 'left', 900);
+    text(card.stats, tx, y + 118, 26, WHITE, 'left', 800);
+    if (card.note) text(card.note, tx, y + 156, 18, '#cfe8ff', 'left', 700);
+    ctx.globalAlpha = 1;
   }
 
   function objectiveCue(camera, info, craft) {
@@ -277,8 +356,19 @@ export function createHud(canvas, terrain) {
     let y = (-projected.y * 0.5 + 0.5) * height;
     const label = `${info.targetLabel}  ${distance > 1852 ? `${(distance / 1852).toFixed(1)} NM` : `${Math.round(distance)} M`}`;
     const margin = 60;
-    const onScreen = !behind && x > margin && x < width - margin && y > margin && y < height - margin;
-    if (onScreen && distance < 380 && info.targetLabel.startsWith('RWY')) return; // the runway itself fills the view
+    const trayTop = height - Math.max(34, Math.min(58, height * 0.061)) * 2.6 - 24;
+    const onScreen = !behind && x > margin && x < width - margin && y > margin && y < trayTop;
+    if (info.targetLabel.startsWith('RWY') && ((onScreen && distance < 380) || craft.onGround)) return; // the runway itself fills the view
+    const gate = /^(RING|HOOP)/.test(info.targetLabel);
+    if (onScreen && gate && Math.abs(x - width / 2) < width * 0.3 && Math.abs(y - height / 2) < height * 0.3) {
+      // A gate near the middle of the view needs no brackets: just its name and range on a plate above it.
+      const half = Math.max(14, Math.min(110, 12000 / Math.max(distance, 1)));
+      ctx.font = `800 15px ${FONT}`;
+      const lw = ctx.measureText(label).width + 20;
+      panel(x - lw / 2, y - half - 34, lw, 24, 6, 0.7);
+      text(label, x, y - half - 22, 15, AMBER, 'center', 800);
+      return;
+    }
     glow(true, 'rgba(255,181,71,0.85)');
     if (onScreen) {
       // Corner brackets sized to the target's distance, label above: the ring itself stays clear.
@@ -321,7 +411,8 @@ export function createHud(canvas, terrain) {
     if (readout.stalled) list.push(['STALL', RED]);
     if (!readout.onGround && terrainClear < 0) list.push(['PULL UP', RED]);
     if (readout.kt > 158) list.push(['OVERSPEED', RED]);
-    if (info?.ash) list.push(['ASH — ENGINE DAMAGE', '#ff9a5c']);
+    if (info?.ash) list.push(['ASH INGESTION · POWER LIMITED', '#ff9a5c']);
+    else if (readout.engine < 0.6 && readout.engine > 0) list.push([`ENGINE DAMAGED · ${Math.round(readout.engine * 100)}% POWER`, '#ff9a5c']);
     if (readout.fuel < 0.12 && readout.fuel > 0) list.push(['LOW FUEL', AMBER]);
     if (readout.fuel <= 0) list.push(['NO FUEL — GLIDE', RED]);
     list.forEach(([label, colour], i) => {
@@ -335,7 +426,14 @@ export function createHud(canvas, terrain) {
   }
 
   function log(messages, time) {
-    while (messages.length) toasts.push({ ...messages.shift(), at: time });
+    while (messages.length) {
+      const message = messages.shift();
+      // A message of the same kind replaces the last one instead of stacking ("CRATE AWAY · 1 LEFT").
+      const key = message.text.split('·')[0].trim();
+      const same = toasts.findIndex((t) => t.text.split('·')[0].trim() === key);
+      if (same >= 0) toasts.splice(same, 1);
+      toasts.push({ ...message, at: time });
+    }
     while (toasts.length > 4) toasts.shift();
     let y = height * 0.25;
     for (const t of toasts) {
@@ -371,11 +469,13 @@ export function createHud(canvas, terrain) {
       drawStrip(readout);
     }
     objectiveCue(camera, info, craft);
+    impactMarker(camera, info);
     missionCard(info);
     const mapInfo = minimap(craft, readout, info);
     systems(readout, mapInfo.bottom + 14, frame.smokeOn);
     warnings(readout, info, time, frame.terrainClear);
     log(info?.messages ?? [], time);
+    resultCard(info?.card, info?.elapsed ?? 0);
     if (!frame.clean) hints(view, frame.mouseYoke);
   }
 

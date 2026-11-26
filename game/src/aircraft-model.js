@@ -202,6 +202,13 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
     root.add(spat);
   }
 
+  // A landing light in the left wing root: a spot that washes the runway ahead at dusk.
+  const landingLight = new THREE.SpotLight(0xfff1d6, 0, 0, 0.32, 0.55, 1.6);
+  landingLight.position.set(-0.9, 0.9, -1.8);
+  landingLight.target.position.set(-0.9, -6, -60);
+  landingLight.visible = false;
+  root.add(landingLight, landingLight.target);
+
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   strobe.position.set(0, 2.15, 4.4);
   root.add(strobe);
@@ -219,18 +226,24 @@ export function createAircraftModel(liveryName = 'halcyon', options = {}) {
     propeller.rotation.z -= (rpm / 60) * Math.PI * 2 * dt * 0.08 + rpm * 0.0004;
     // A turning propeller reads as a faint disc; the blades show only when it is nearly still.
     const blur = THREE.MathUtils.clamp((rpm - 250) / 1200, 0, 1);
-    disc.material.opacity = blur * (interior ? 0.1 : 0.26);
+    disc.material.opacity = blur * (interior ? 0.05 : 0.26);
     blades.visible = rpm < 320;
     strobe.visible = Math.floor(time * 1.3) % 2 === 0 && (time * 1.3) % 1 < 0.12;
   }
 
   /** From the pilot's seat the cabin shell is hidden so the panel and the view ahead show. */
+  /** Switch the landing light on for dusk and night flying. */
+  function setLights(on) {
+    landingLight.visible = on;
+    landingLight.intensity = on ? 2600 : 0;
+  }
+
   function setInteriorView(inside) {
     interior = inside;
     for (const part of exterior) part.visible = !inside;
   }
 
-  return { root, animate, propeller, setInteriorView };
+  return { root, animate, propeller, setInteriorView, setLights };
 }
 
 /** A static copy for the apron: same airframe, another livery, propeller still. */

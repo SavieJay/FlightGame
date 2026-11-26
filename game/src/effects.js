@@ -132,7 +132,7 @@ export function createEffects(scene, terrain) {
     while (timers.flare > 0.06) {
       timers.flare -= 0.06;
       for (const f of flares) {
-        smoke.emit(f.x + jitter() * 3, f.y + 1, f.z + jitter() * 3, jitter() * 2 + 1.5, 6 + Math.random() * 3, jitter() * 2, 8, 3, 26, 0.8, 0xff7a2e, 0.25, 0.4);
+        smoke.emit(f.x + jitter() * 3, f.y + 1, f.z + jitter() * 3, jitter() * 2 + 1.2, 7 + Math.random() * 3, jitter() * 2, 13, 4, 34, 0.85, 0xff7a2e, 0.12, 0.5);
         glow.emit(f.x, f.y + 1.2, f.z, jitter(), 2, jitter(), 0.4, 5, 2, 0.9, 0xff5a20, 0.5, 0);
       }
     }
@@ -164,6 +164,14 @@ export function createEffects(scene, terrain) {
     for (let i = 0; i < 16; i += 1) smoke.emit(position.x + jitter() * 3, position.y + 0.3, position.z + jitter() * 3, jitter() * 6, 1 + Math.random() * 2, jitter() * 6, 1.8, 1.5, 7, 0.55, tint, 1.5, 0.2);
   }
 
+  /** White smoke from both main wheels at touchdown, heavier the harder the arrival. */
+  function tyreSmoke(position, quaternion, strength) {
+    for (const side of [-1.25, 1.25]) {
+      back.set(side, -1.4, -0.2).applyQuaternion(quaternion).add(position);
+      for (let i = 0; i < 8 + strength * 14; i += 1) smoke.emit(back.x, back.y, back.z, jitter() * 3, 0.6 + Math.random() * 1.5, jitter() * 3 + 2, 1.6 + strength, 1.2, 6 + strength * 4, 0.75, 0xf2f0ea, 1.4, 0.3);
+    }
+  }
+
   function sparkle(position) {
     for (let i = 0; i < 70; i += 1) {
       const a = Math.random() * Math.PI * 2;
@@ -192,5 +200,5 @@ export function createEffects(scene, terrain) {
     glow.setScale(pixelHeight, fov);
   }
 
-  return { update, explode, dust, sparkle, setFlares, reset, prewarm, resize };
+  return { update, explode, dust, tyreSmoke, sparkle, setFlares, reset, prewarm, resize };
 }

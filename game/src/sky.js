@@ -7,8 +7,8 @@ import { createRandom } from './noise.js';
 export const TIMES = {
   morning: { label: 'Morning', elevation: 17, azimuth: 100, zenith: 0x3d78c4, horizon: 0xf0d6b8, sun: 0xffe0b0, sunPower: 2.7, sky: 0xc3d9ee, ground: 0x5f5a42, fill: 1.15, haze: [1800, 15500] },
   noon: { label: 'Midday', elevation: 58, azimuth: 160, zenith: 0x2f6fc6, horizon: 0xcfe3f2, sun: 0xfff6e4, sunPower: 3.1, sky: 0xcfe2f4, ground: 0x5c6a44, fill: 1.25, haze: [2500, 19000] },
-  golden: { label: 'Golden hour', elevation: 13, azimuth: 250, zenith: 0x2a63b5, horizon: 0xf7cf9c, sun: 0xffcf8f, sunPower: 3.2, sky: 0xb4cbe8, ground: 0x6b5638, fill: 0.95, haze: [1900, 16000] },
-  dusk: { label: 'Dusk', elevation: 3.5, azimuth: 262, zenith: 0x24365f, horizon: 0xf09a6a, sun: 0xff9a5c, sunPower: 2.0, sky: 0x8c94b8, ground: 0x3f3440, fill: 0.85, haze: [1300, 12500] },
+  golden: { label: 'Golden hour', elevation: 21, azimuth: 248, zenith: 0x1f5bb8, horizon: 0xf0d8b4, sun: 0xffd9a0, sunPower: 3.3, sky: 0xb2c8e6, ground: 0x655634, fill: 0.85, haze: [2200, 17000] },
+  dusk: { label: 'Dusk', elevation: 5, azimuth: 262, zenith: 0x2a3f6e, horizon: 0xf3a170, sun: 0xffa266, sunPower: 2.3, sky: 0x98a2c6, ground: 0x4a3f48, fill: 1.0, haze: [1400, 13000] },
 };
 
 const SKY_VERTEX = /* glsl */ `

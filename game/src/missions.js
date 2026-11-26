@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { AIRFIELDS, DROP_ZONES, STORAGE_KEY, UNITS, VOLCANO } from './config.js';
 import { fieldPoint } from './airfield.js';
+import { predictLanding } from './cargo.js';
 
 const HALCYON = AIRFIELDS[0];
 const PUFFIN = AIRFIELDS[1];
@@ -126,7 +127,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     rings.clear();
     cargo.clear();
     effects.setFlares([]);
-    run = { elapsed: 0, status: 'flying', reason: '', ringScore: 0, rings: 0, touchdown: null, crates: [], cratesLeft: 0, ash: 0, messages: [], dropZonesDone: new Set(), bestDrop: 0 };
+    run = { elapsed: 0, status: 'flying', reason: '', ringScore: 0, rings: 0, touchdown: null, crates: [], cratesLeft: 0, ash: 0, messages: [], dropZonesDone: new Set(), bestDrop: 0, card: null, wind: windVector(mission.wind.from, mission.wind.speed) };
     const s = mission.start;
     if (s.type === 'runway') {
       flight.placeOnRunway(AIRFIELDS[s.field], s.end, 40);
@@ -194,7 +195,8 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
         const points = 100 + Math.round(pass.accuracy * 60);
         run.ringScore += points;
         effects.sparkle(pass.position);
-        say(`${mission.id === 'ember-survey' ? 'READING' : 'RING'} ${run.rings}/${rings.count}  +${points}`, 'good');
+        const grade = pass.accuracy > 0.72 ? 'CENTRED' : pass.accuracy > 0.35 ? 'CLEAN' : 'CLIPPED';
+        say(`${mission.id === 'ember-survey' ? 'READING' : 'RING'} ${run.rings}/${rings.count} · ${grade} +${points}`, 'good');
         if (run.rings === rings.count) finish('success', mission.id === 'ember-survey' ? 'Survey complete' : 'Course complete');
       }
     }
@@ -204,10 +206,21 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
         run.touchdown = event;
         if (event.surface === 'runway' || event.surface === 'strip') {
           const grade = gradeLanding(event);
-          say(`TOUCHDOWN  ${Math.round(-event.fpm)} FPM · ${grade.words.toUpperCase()}`, grade.points > 300 ? 'good' : 'info');
+          const medal = landingMedal(grade.points);
+          const xwind = crosswindKnots(run.wind, event.field);
+          run.card = {
+            at: run.elapsed, hold: 8, medal, glyph: medal === 'none' ? '!' : '★',
+            title: `${medal === 'none' ? grade.words.toUpperCase() : medal.toUpperCase()} LANDING`,
+            stats: `${Math.round(grade.sink)} FPM · ${(event.centreline ?? 0).toFixed(1)} M OFF CL · XWIND ${Math.round(xwind)} KT`,
+            note: `${grade.words} touchdown on ${event.field?.name ?? 'the strip'} · +${grade.points}`,
+          };
         }
       }
-      if (event.type === 'crash') { finish('fail', event.reason); return run; }
+      if (event.type === 'crash') {
+        run.card = { at: run.elapsed, hold: 9, medal: 'crash', glyph: '✖', title: 'CRASHED', stats: `${event.reason.toUpperCase()} AT ${Math.round(event.speedKt)} KT`, note: 'Sortie lost · R to fly it again' };
+        finish('fail', event.reason);
+        return run;
+      }
       if (event.type === 'engine-out') say(event.reason.toUpperCase(), 'bad');
       if (event.type === 'damage' && event.amount > 0.05) say(event.label.toUpperCase(), 'bad');
       if (event.type === 'stopped') {
@@ -218,7 +231,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     }
 
     if (mission.id === 'supply-drop') {
-      for (const crate of cargo.update(dt, flight.env?.wind ?? new THREE.Vector3())) scoreCrate(crate);
+      for (const crate of cargo.update(dt, run.wind)) scoreCrate(crate);
       if (run.cratesLeft === 0 && cargo.crates.every((c) => c.landed)) finish('success', 'All crates delivered');
     }
     if (mission.id === 'ember-survey') {
@@ -251,7 +264,8 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     if (points > 0) run.dropZonesDone.add(best.zone.id);
     run.crates.push({ zone: best.zone.name, distance: best.d, points });
     effects.dust(crate.landing, 'ground');
-    say(points > 0 ? `${best.zone.name.toUpperCase()}: ${Math.round(best.d)} M  +${points}` : `MISSED BY ${Math.round(best.d)} M`, points > 150 ? 'good' : 'info');
+    const call = best.d < 12 ? 'BULLSEYE' : best.d < 30 ? 'ON TARGET' : best.d < 60 ? 'CLOSE' : 'WIDE';
+    say(points > 0 ? `${best.zone.name.toUpperCase()} · ${call} ${Math.round(best.d)} M +${points}` : `MISSED BY ${Math.round(best.d)} M`, points > 150 ? 'good' : 'info');
   }
 
   function finish(status, reason) {
@@ -267,6 +281,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     let progress = '';
     let target = null;
     let targetLabel = '';
+    let impact = null;
     if (rings.count > 0) {
       const next = rings.next;
       objective = mission.id === 'ember-survey' ? 'Fly through the teal survey hoops' : 'Thread the gold rings in order';
@@ -274,12 +289,12 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
       if (next) { target = next.centre; targetLabel = mission.id === 'ember-survey' ? `HOOP ${run.rings + 1}` : `RING ${run.rings + 1}`; }
     } else if (mission.id === 'mail-run') {
       const done = s.onGround && s.surface === 'strip';
-      objective = done ? 'Stop on the strip' : 'Land on Puffin Rock Strip (rwy 08)';
+      objective = done ? 'Stop on the strip' : 'Land Puffin Rock Strip, rwy 08';
       progress = `${(s.position.distanceTo(fieldPoint(PUFFIN, 0, 0)) / 1852).toFixed(1)} NM`;
       target = fieldPoint(PUFFIN, -PUFFIN.length / 2, 0, 0);
       targetLabel = 'PUFFIN RWY 08';
     } else if (mission.id === 'supply-drop') {
-      objective = 'Drop crates on the orange smoke (Space)';
+      objective = 'Drop crates on the orange smoke';
       progress = `${3 - run.cratesLeft} / 3 DROPPED`;
       let nearest = null;
       for (const zone of DROP_ZONES) {
@@ -288,6 +303,13 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
         if (!nearest || d < nearest.d) nearest = { zone, d };
       }
       if (nearest) { target = new THREE.Vector3(nearest.zone.x, nearest.zone.elevation ?? terrain.heightAt(nearest.zone.x, nearest.zone.z), nearest.zone.z); targetLabel = nearest.zone.name.toUpperCase(); }
+      // Where a crate released right now would land: the HUD's drop marker.
+      if (run.cratesLeft > 0 && !s.onGround) {
+        const release = s.position.clone();
+        release.y -= 1.6;
+        const landing = predictLanding(terrain, release, s.velocity, run.wind);
+        if (landing) impact = landing.point;
+      }
     } else if (mission.id === 'dusk-landing') {
       objective = 'Land runway 36 and stop';
       progress = `${(s.position.distanceTo(fieldPoint(HALCYON, -HALCYON.length / 2, 0)) / 1852).toFixed(1)} NM`;
@@ -297,7 +319,8 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
       objective = 'Explore the islands';
       progress = '';
     }
-    return { title: mission.title, objective, progress, target, targetLabel, elapsed: run.elapsed, ash: run.ash > 0, cratesLeft: run.cratesLeft, messages: run.messages };
+    const score = run.ringScore + run.crates.reduce((sum, c) => sum + c.points, 0) + (run.touchdown && run.card?.medal !== 'crash' ? gradeLanding(run.touchdown).points : 0);
+    return { title: mission.title, objective, progress, target, targetLabel, elapsed: run.elapsed, ash: run.ash > 0, cratesLeft: run.cratesLeft, messages: run.messages, card: run.card, score, impact };
   }
 
   /** Score the finished sortie, store a best and return the debrief. */
@@ -343,6 +366,18 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     get mission() { return mission; },
     get run() { return run; },
   };
+}
+
+/** The medal a landing's points earn on the touchdown card. */
+export function landingMedal(points) {
+  return points >= 600 ? 'gold' : points >= 450 ? 'silver' : points >= 300 ? 'bronze' : 'none';
+}
+
+/** Crosswind component across a runway, in knots. */
+export function crosswindKnots(wind, field) {
+  if (!field) return 0;
+  const h = THREE.MathUtils.degToRad(field.heading);
+  return Math.abs(wind.x * Math.cos(h) + wind.z * Math.sin(h)) * UNITS.KT;
 }
 
 export function formatTime(seconds) {

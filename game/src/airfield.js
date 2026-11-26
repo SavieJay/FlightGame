@@ -274,7 +274,7 @@ export function createAirfields(makeParkedPlane) {
         const position = fieldPoint(field, papiAlong, -halfW - 15 - (3 - u) * 9, 0.9);
         const housing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1, 1.2), new THREE.MeshLambertMaterial({ color: 0x3a3a3a }));
         housing.position.copy(position).y -= 0.4;
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2a20 }));
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2a20 }));
         lamp.position.copy(position);
         group.add(housing, lamp);
         papi.push({ lamp, angle: PAPI_ANGLES[u], field, base: fieldPoint(field, papiAlong, 0, 0) });

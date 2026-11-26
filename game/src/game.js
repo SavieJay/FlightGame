@@ -178,7 +178,11 @@ export function createGame() {
     }
     const events = flight.events.splice(0, flight.events.length);
     for (const event of events) {
-      if (event.type === 'touchdown') { audio.touchdown(event.fpm < -350); effects.dust(flight.state.position, event.surface); }
+      if (event.type === 'touchdown') {
+        audio.touchdown(event.fpm < -350);
+        effects.dust(flight.state.position, event.surface);
+        effects.tyreSmoke(flight.state.position, flight.state.quaternion, Math.min(1, -event.fpm / 600));
+      }
       if (event.type === 'crash') { audio.crash(); effects.explode(flight.state.position, event.reason.includes('sea')); rig.setMode('orbit'); rig.orbit.radius = 40; rig.orbit.height = 14; }
     }
     const readout = flight.readout();
@@ -240,6 +244,7 @@ export function createGame() {
     sky.update(camera.position, flight.state.position);
     sea.update(dt, camera.position);
     const night = sky.preset.elevation < 8;
+    aircraft.setLights(night && game.mode !== 'menu');
     airfields.update(game.time, flight.state.position, night);
     scenery.update(game.time, night);
     rings.update(game.time);
