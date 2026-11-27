@@ -37,7 +37,7 @@ export function createMenus(handlers) {
     const best = loadBest();
     const holder = document.getElementById('mission-cards');
     holder.replaceChildren();
-    for (const mission of MISSIONS) {
+    for (const mission of MISSIONS.filter((m) => m.board !== false)) {
       const card = document.createElement('button');
       card.className = 'card';
       card.dataset.action = 'fly';

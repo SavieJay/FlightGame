@@ -2,7 +2,8 @@
 // mission runner, places the Tern at a moment of that sortie, and lets the game run its own
 // frames forward so physics, cameras, particles and HUD settle exactly as they would in play.
 import * as THREE from 'three';
-import { AIRFIELDS, DROP_ZONES, VOLCANO } from './config.js';
+import { AIRCRAFT, AIRFIELDS, DROP_ZONES, VOLCANO } from './config.js';
+import { FIRE_SITES } from './wildfire.js';
 import { MISSIONS } from './missions.js';
 
 const byId = (id) => MISSIONS.find((m) => m.id === id);
@@ -30,7 +31,7 @@ function settleUntil(game, limit, done) {
  * Line up a drop run on `point` from `distance` metres out on `heading`, shifted upwind by the
  * drift the sight predicts, then fly it wings level and release as the sight reaches the cross.
  */
-function flyDropPass(game, point, heading, distance, height, limit = 20) {
+function flyDropPass(game, point, heading, distance, height, limit = 20, release = () => game.missions.releaseLoad(game.flight)) {
   const h = THREE.MathUtils.degToRad(heading);
   // The ground track, not the heading: the wind sets the aircraft, and the sight moves along its track.
   const air = new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)).multiplyScalar(40);
@@ -50,7 +51,7 @@ function flyDropPass(game, point, heading, distance, height, limit = 20) {
   for (let i = 0; i < limit * 60; i += 1) {
     game.frame(1 / 60, false);
     const info = game.missions.info(game.flight);
-    if (info.impact && info.impact.clone().sub(point).dot(track) >= 0) return game.missions.dropCrate(game.flight);
+    if (info.impact && info.impact.clone().sub(point).dot(track) >= 0) return release();
   }
   return false;
 }
@@ -114,6 +115,38 @@ const SCENES = {
     game.rig.bias.lookDown = 16;
     settle(game, 0.3);
     game.missions.run.elapsed = 131;
+  },
+  /** Wildfire Run: Cove Pines already knocked down, a fresh tank scooped from the bay and dumped on West Gully. */
+  wildfire(game) {
+    game.startMission(byId('wildfire'));
+    const level = () => ({ pitch: 0, roll: clamp(-game.flight.readout().bank * 0.06, -0.4, 0.4), yaw: 0, throttle: 0.55, brakes: 0 });
+    game.game.autopilot = level;
+    const fireAt = (id) => game.wildfire.fires.find((f) => f.id === id);
+    const cove = fireAt('cove');
+    flyDropPass(game, new THREE.Vector3(cove.x, cove.y, cove.z), 350, 420, 60);
+    settle(game, 0.6);
+    game.flight.placeAirborne(-1000, 300, 3600, 180, 45, 0, 0);
+    settleUntil(game, 12, () => game.wildfire.airborneWater === 0);
+    // Skim the bay south of the fires to fill the tank, the way a pilot would.
+    game.flight.placeAirborne(-2700, AIRCRAFT.gearHeight + 1.6, 3300, 60, 40, 0, 0);
+    game.flight.state.velocity.add(game.missions.run.wind);
+    game.flight.state.velocity.y = 0;
+    game.game.autopilot = (r) => ({ pitch: clamp((2.2 - r.agl / 3.28) * 0.05 - game.flight.state.velocity.y * 0.08, -0.3, 0.3), roll: clamp(-r.bank * 0.06, -0.4, 0.4), yaw: 0, throttle: 0.7, brakes: 0 });
+    settleUntil(game, 6, () => game.missions.run.water >= 1);
+    game.game.autopilot = level;
+    // Two passes through the smoke have cost the engine some power.
+    game.flight.state.engine = 0.72;
+    const west = fireAt('west');
+    flyDropPass(game, new THREE.Vector3(west.x, west.y, west.z), 345, 380, 55);
+    settle(game, 0.9);
+    game.game.autopilot = null;
+    game.rig.setMode('chase');
+    game.rig.bias.yaw = 0.75;
+    game.rig.bias.pitch = -0.38;
+    game.rig.bias.distance = 1.9;
+    game.rig.bias.lookDown = 24;
+    settle(game, 0.35);
+    game.missions.run.elapsed = 188;
   },
   /** Ember Survey: inbound to the first hoop on Mount Ember's sunlit east flank, the engine already hurt by ash. */
   survey(game) {

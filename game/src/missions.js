@@ -3,9 +3,10 @@
 // land in a gusty dusk crosswind, or just fly), each with its own time of day, wind, fuel load
 // and start. A runner sets a sortie up, watches the flight for its goal and scores the result.
 import * as THREE from 'three';
-import { AIRFIELDS, DROP_ZONES, STORAGE_KEY, UNITS, VOLCANO } from './config.js';
+import { AIRCRAFT, AIRFIELDS, DROP_ZONES, STORAGE_KEY, UNITS, VOLCANO } from './config.js';
 import { fieldPoint } from './airfield.js';
 import { predictLanding } from './cargo.js';
+import { FIRE_SITES } from './wildfire.js';
 
 const HALCYON = AIRFIELDS[0];
 const PUFFIN = AIRFIELDS[1];
@@ -96,7 +97,15 @@ export const MISSIONS = [
     medals: [800, 600, 400],
   },
   {
-    id: 'free-flight', title: 'Free Flight', where: 'All of the Halcyon Isles', badge: '✦', colour: '#7fd1ff',
+    id: 'wildfire', title: 'Wildfire Run', where: 'West coast pines · Gullhaven bay', badge: '♨', colour: '#ff6a3d',
+    brief: 'Five fires are racing through the west coast pines. Skim the bay low and fast to scoop a tank, then dump it on the flames with Space. Keep out of the smoke: it chokes the engine.',
+    facts: ['5 fires', 'Scoop & drop', 'Golden hour'], warn: 'Smoke hazard', time: 'golden', cloudBase: 1300,
+    wind: { from: 140, speed: 4 }, gusts: 1.2, fuel: 0.8,
+    start: { type: 'air', x: -1250, y: 150, z: 3050, heading: 292, speed: 46 },
+    medals: [2000, 1500, 1000],
+  },
+  {
+    id: 'free-flight', title: 'Free Flight', board: false, where: 'All of the Halcyon Isles', badge: '✦', colour: '#7fd1ff',
     brief: 'No clock, no cargo. Tour Gullhaven harbour, the lighthouse, Ember\'s crater and the Puffin Rock strip at your own pace.',
     facts: ['Full tanks', 'Midday', 'Calm'], time: 'noon', cloudBase: 1100,
     wind: { from: 90, speed: 1.5 }, gusts: 0.3, fuel: 1, fuelScale: 0.35,
@@ -118,7 +127,7 @@ const medalFor = (mission, score) => {
   return score >= gold ? 'gold' : score >= silver ? 'silver' : score >= bronze ? 'bronze' : 'none';
 };
 
-export function createMissionRunner({ terrain, rings, cargo, effects }) {
+export function createMissionRunner({ terrain, rings, cargo, effects, wildfire }) {
   let mission = null;
   let run = null;
 
@@ -127,7 +136,9 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     rings.clear();
     cargo.clear();
     effects.setFlares([]);
-    run = { elapsed: 0, status: 'flying', reason: '', ringScore: 0, rings: 0, touchdown: null, crates: [], cratesLeft: 0, ash: 0, messages: [], dropZonesDone: new Set(), bestDrop: 0, card: null, wind: windVector(mission.wind.from, mission.wind.speed) };
+    wildfire.clear();
+    effects.setFires([]);
+    run = { water: 0, firesOut: 0, scooping: false, smoke: 0, elapsed: 0, status: 'flying', reason: '', ringScore: 0, rings: 0, touchdown: null, crates: [], cratesLeft: 0, ash: 0, messages: [], dropZonesDone: new Set(), bestDrop: 0, card: null, wind: windVector(mission.wind.from, mission.wind.speed) };
     const s = mission.start;
     if (s.type === 'runway') {
       flight.placeOnRunway(AIRFIELDS[s.field], s.end, 40);
@@ -156,6 +167,10 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
     } else if (mission.id === 'supply-drop') {
       run.cratesLeft = 3;
       effects.setFlares(DROP_ZONES);
+    } else if (mission.id === 'wildfire') {
+      wildfire.start(FIRE_SITES);
+      effects.setFires(wildfire.fires);
+      run.water = 1;
     }
     return {
       wind: windVector(mission.wind.from, mission.wind.speed),
@@ -170,6 +185,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
 
   /** Where the ash plume is: above the crater, leaning downwind with height. */
   function ashExposure(position, wind) {
+    if (mission?.id === 'wildfire') return wildfire.smokeExposure(position, wind) * 0.6;
     if (mission?.id !== 'ember-survey' && mission?.id !== 'free-flight') return 0;
     const top = terrain.heightAt(VOLCANO.x, VOLCANO.z) + 20;
     const rise = position.y - top;
@@ -238,8 +254,46 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
       run.ash = ashExposure(s.position, flight.env.wind);
       if (run.elapsed > 300) finish('fail', 'Out of time: the survey window closed');
     }
+    if (mission.id === 'wildfire') updateWildfire(dt, flight);
     if (mission.id === 'ring-run' && run.elapsed > 420) finish('fail', 'Out of time');
     return run;
+  }
+
+  /** Scoop from the sea when skimming it, put fires out where the water lands, choke in the smoke. */
+  function updateWildfire(dt, flight) {
+    const s = flight.state;
+    const overSea = terrain.heightAt(s.position.x, s.position.z) < -1;
+    const skim = s.position.y - AIRCRAFT.gearHeight;
+    const wasScooping = run.scooping;
+    run.scooping = !s.onGround && overSea && skim > 0.15 && skim < 3.5 && s.airspeed > 22 && run.water < 1;
+    if (run.scooping) {
+      run.water = Math.min(1, run.water + 0.32 * dt);
+      if (Math.random() < dt * 14) effects.spray(s.position);
+      if (!wasScooping) say('TANK · SCOOPING', 'info');
+      if (run.water >= 1) say('TANK · FULL 100%', 'good');
+    }
+    run.smoke = wildfire.smokeExposure(s.position, run.wind);
+    run.ash = run.smoke > 0.15 ? 1 : 0;
+    for (const fire of wildfire.update(dt, s.position, s.velocity)) {
+      run.firesOut += 1;
+      run.ringScore += 300;
+      effects.sparkle(new THREE.Vector3(fire.x, fire.y + 10, fire.z));
+      say(`${fire.name.toUpperCase()} · KNOCKED DOWN +300`, 'good');
+    }
+    if (run.firesOut >= FIRE_SITES.length) finish('success', 'Every fire is out');
+    if (run.elapsed > 600) finish('fail', 'The fires got away: out of time');
+  }
+
+  /** Space: release whatever the sortie carries (a crate, or the water tank). */
+  function releaseLoad(flight) {
+    if (mission?.id === 'wildfire') {
+      if (!run || run.status !== 'flying' || run.water < 0.05) return false;
+      wildfire.release(flight.state.position, flight.state.velocity, run.water);
+      say(`WATER AWAY · ${Math.round(run.water * 100)}% LOAD`, 'info');
+      run.water = 0;
+      return true;
+    }
+    return dropCrate(flight);
   }
 
   function dropCrate(flight) {
@@ -310,6 +364,17 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
         const landing = predictLanding(terrain, release, s.velocity, run.wind);
         if (landing) impact = landing.point;
       }
+    } else if (mission.id === 'wildfire') {
+      objective = run.water > 0.05 ? 'Drop the water on the flames' : 'Skim the bay to scoop water';
+      progress = `${run.firesOut} / ${FIRE_SITES.length} OUT`;
+      let nearest = null;
+      for (const fire of wildfire.fires) {
+        if (fire.out) continue;
+        const d = Math.hypot(s.position.x - fire.x, s.position.z - fire.z);
+        if (!nearest || d < nearest.d) nearest = { fire, d };
+      }
+      if (nearest) { target = new THREE.Vector3(nearest.fire.x, nearest.fire.y, nearest.fire.z); targetLabel = nearest.fire.name.toUpperCase(); }
+      if (run.water > 0.05 && !s.onGround) impact = wildfire.predictSplash(s.position, s.velocity);
     } else if (mission.id === 'dusk-landing') {
       objective = 'Land runway 36 and stop';
       progress = `${(s.position.distanceTo(fieldPoint(HALCYON, -HALCYON.length / 2, 0)) / 1852).toFixed(1)} NM`;
@@ -320,7 +385,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
       progress = '';
     }
     const score = run.ringScore + run.crates.reduce((sum, c) => sum + c.points, 0) + (run.touchdown && run.card?.medal !== 'crash' ? gradeLanding(run.touchdown).points : 0);
-    return { title: mission.title, objective, progress, target, targetLabel, elapsed: run.elapsed, ash: run.ash > 0, cratesLeft: run.cratesLeft, messages: run.messages, card: run.card, score, impact };
+    return { title: mission.title, objective, progress, target, targetLabel, elapsed: run.elapsed, ash: run.ash > 0, smoke: mission.id === 'wildfire' && run.ash > 0, cratesLeft: run.cratesLeft, water: mission.id === 'wildfire' ? run.water : null, scooping: run.scooping, messages: run.messages, card: run.card, score, impact, impactLabel: mission.id === 'wildfire' ? 'WATER' : 'CRATE' };
   }
 
   /** Score the finished sortie, store a best and return the debrief. */
@@ -341,6 +406,10 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
         stats.push(['Touchdown', `${Math.round(grade.sink)} fpm · ${grade.words}`], ['Centreline', `${(run.touchdown?.centreline ?? 0).toFixed(1)} m`], ['Landing points', grade.points]);
         if (fuelPoints) stats.push(['Fuel left', `${(s.fuel * UNITS.GAL).toFixed(1)} gal (+${fuelPoints})`]);
         stats.push(['Airframe', `${Math.round(s.airframe * 100)}%`], ['Time', formatTime(run.elapsed)]);
+      } else if (mission.id === 'wildfire') {
+        const timeBonus = Math.max(0, Math.round(420 - run.elapsed) * 2);
+        score = run.ringScore + timeBonus + Math.round(s.engine * 300);
+        stats.push(['Fires out', `${run.firesOut} / ${FIRE_SITES.length}`], ['Fire points', run.ringScore], ['Time', formatTime(run.elapsed)], ['Time bonus', timeBonus], ['Engine', `${Math.round(s.engine * 100)}%`]);
       } else if (mission.id === 'supply-drop') {
         score = run.crates.reduce((sum, c) => sum + c.points, 0) + Math.round(s.airframe * 100);
         run.crates.forEach((c, i) => stats.push([`Crate ${i + 1}`, `${c.zone} · ${Math.round(c.distance)} m (+${c.points})`]));
@@ -362,7 +431,7 @@ export function createMissionRunner({ terrain, rings, cargo, effects }) {
   }
 
   return {
-    start, update, info, debrief, dropCrate, ashExposure,
+    start, update, info, debrief, dropCrate, releaseLoad, ashExposure,
     get mission() { return mission; },
     get run() { return run; },
   };

@@ -15,6 +15,7 @@ import { createCameraRig } from './camera-rig.js';
 import { createEffects } from './effects.js';
 import { createRingCourse } from './rings.js';
 import { createCargo } from './cargo.js';
+import { createWildfire } from './wildfire.js';
 import { MISSIONS, createMissionRunner } from './missions.js';
 import { createHud } from './hud.js';
 import { createControls } from './controls.js';
@@ -83,7 +84,8 @@ export function createGame() {
   const effects = createEffects(scene, terrain);
   const rings = createRingCourse(scene);
   const cargo = createCargo(scene, terrain);
-  const missions = createMissionRunner({ terrain, rings, cargo, effects });
+  const wildfire = createWildfire(scene, terrain);
+  const missions = createMissionRunner({ terrain, rings, cargo, effects, wildfire });
   const hud = createHud(hudCanvas, terrain);
   const controls = createControls(canvas);
   const audio = createAudio();
@@ -179,7 +181,7 @@ export function createGame() {
       if (action === 'flaps-down') flight.state.flaps = Math.min(2, flight.state.flaps + 1);
       if (action === 'flaps-up') flight.state.flaps = Math.max(0, flight.state.flaps - 1);
       if (action === 'camera') rig.cycle();
-      if (action === 'drop' && missions.dropCrate(flight)) audio.drop();
+      if (action === 'drop' && missions.releaseLoad(flight)) audio.drop();
       if (action === 'smoke') game.smokeOn = !game.smokeOn;
       if (action === 'mute') audio.toggleMute();
       if (action === 'invert') controls.state.invert = !controls.state.invert;
@@ -277,7 +279,7 @@ export function createGame() {
     airfields.update(game.time, flight.state.position, night);
     scenery.update(game.time, night);
     rings.update(game.time);
-    effects.update(game.paused ? 0 : dt, game.mode === 'flying' ? flight.state : null, { smokeOn: game.smokeOn, engineHealth: flight.state.engine });
+    effects.update(game.paused ? 0 : dt, game.mode === 'flying' ? flight.state : null, { smokeOn: game.smokeOn, engineHealth: flight.state.engine, wind: env.wind });
     const readout = flight.readout();
     const info = game.mode === 'menu' ? null : missions.info(flight);
     if (!draw) return;
@@ -297,7 +299,7 @@ export function createGame() {
   }
 
   return {
-    scene, camera, renderer, terrain, sky, flight, rig, effects, rings, cargo, missions, menus, hud, controls, aircraft, airfields, game,
+    scene, camera, renderer, terrain, sky, flight, rig, effects, rings, cargo, wildfire, missions, menus, hud, controls, aircraft, airfields, game,
     showcase, startMission, frame,
     run() { requestAnimationFrame(loop); },
     resize,

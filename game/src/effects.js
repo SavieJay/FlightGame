@@ -100,6 +100,8 @@ export function createEffects(scene, terrain) {
   scene.add(smoke.points, glow.points);
   const timers = { trail: 0, damage: 0, plume: 0, flare: 0, fire: 0 };
   const flares = [];
+  let fires = [];
+  let fireClock = 0;
   let fire = null;
   const back = new THREE.Vector3();
   const jitter = () => Math.random() - 0.5;
@@ -145,6 +147,26 @@ export function createEffects(scene, terrain) {
         smoke.emit(fire.x + jitter() * 4, fire.y + 3, fire.z + jitter() * 4, jitter() * 3, 6 + Math.random() * 4, jitter() * 3, 9, 6, 40, 0.65, 0x262422, 0.2, 0.6);
       }
     }
+    // Forest fires: flames scattered over each burning patch, a column of smoke leaning downwind.
+    fireClock += dt;
+    const wind = options.wind;
+    while (fireClock > 0.05) {
+      fireClock -= 0.05;
+      for (const f of fires) {
+        if (f.out) continue;
+        const spread = 10 + f.heat * 30;
+        for (let k = 0; k < 3; k += 1) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * spread;
+          const fx = f.x + Math.cos(a) * r;
+          const fz = f.z + Math.sin(a) * r;
+          glow.emit(fx, f.y + 4 + Math.random() * 8, fz, jitter() * 3, 8 + Math.random() * 8, jitter() * 3, 0.7 + Math.random() * 0.5, 5 * (0.5 + f.heat), 1.5, 0.9, Math.random() < 0.55 ? 0xff7a2a : 0xffd060, 0.4, 2);
+        }
+        const wx = wind ? wind.x : 0;
+        const wz = wind ? wind.z : 0;
+        smoke.emit(f.x + jitter() * spread * 0.5, f.y + 16, f.z + jitter() * spread * 0.5, wx * 0.7 + jitter() * 1.5, 13 + Math.random() * 6, wz * 0.7 + jitter() * 1.5, 14, 9, 52 * (0.5 + f.heat * 0.6), 0.5 * (0.4 + f.heat * 0.6), Math.random() < 0.5 ? 0x4a4240 : 0x7a6f66, 0.04, 0.8);
+      }
+    }
     smoke.update(dt);
     glow.update(dt);
   }
@@ -179,6 +201,16 @@ export function createEffects(scene, terrain) {
     }
   }
 
+  /** Burn these fires (objects with x, y, z, heat and out, updated by the wildfire module). */
+  function setFires(list) {
+    fires = list;
+  }
+
+  /** A burst of sea spray, for scooping water at speed. */
+  function spray(position) {
+    for (let i = 0; i < 6; i += 1) smoke.emit(position.x + jitter() * 3, 0.6, position.z + jitter() * 3, jitter() * 8, 3 + Math.random() * 4, jitter() * 8, 1.4, 2, 9, 0.8, 0xf4fbff, 1.2, -6);
+  }
+
   function setFlares(list) {
     flares.length = 0;
     for (const f of list) flares.push({ x: f.x, y: terrain.heightAt(f.x, f.z), z: f.z });
@@ -200,5 +232,5 @@ export function createEffects(scene, terrain) {
     glow.setScale(pixelHeight, fov);
   }
 
-  return { update, explode, dust, tyreSmoke, sparkle, setFlares, reset, prewarm, resize };
+  return { update, explode, dust, tyreSmoke, sparkle, spray, setFlares, setFires, reset, prewarm, resize };
 }

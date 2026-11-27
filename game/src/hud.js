@@ -195,6 +195,13 @@ export function createHud(canvas, terrain) {
     text(info.objective, 32, 60, 14, WHITE, 'left', 600);
     text(`⏱ ${formatTime(info.elapsed)}`, 32, 86, 14, '#cfe8ff', 'left', 600);
     if (info.cratesLeft > 0) text(`CRATES ${'■'.repeat(info.cratesLeft)}`, 120, 86, 14, '#ff9a5c', 'left', 700);
+    if (info.water !== null && info.water !== undefined) {
+      text('WATER', 120, 86, 13, '#8fd8ff', 'left', 800);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(172, 81, 90, 10);
+      ctx.fillStyle = info.scooping ? '#bfefff' : '#4fb6ff';
+      ctx.fillRect(172, 81, 90 * Math.max(0, Math.min(1, info.water)), 10);
+    }
     if (info.progress) text(info.progress, 16 + w - 16, 86, 18, GREEN, 'right', 800);
   }
 
@@ -310,7 +317,7 @@ export function createHud(canvas, terrain) {
     ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 26);
     ctx.stroke();
     glow(false);
-    text(onTarget ? 'DROP NOW' : 'CRATE LANDS', x, y + 40, 13, colour, 'center', 800);
+    text(onTarget ? 'DROP NOW' : `${info.impactLabel ?? 'CRATE'} LANDS`, x, y + 40, 13, colour, 'center', 800);
   }
 
   /** The big result card: a graded landing, a crash and its cause, or a mission result. */
@@ -411,7 +418,9 @@ export function createHud(canvas, terrain) {
     if (readout.stalled) list.push(['STALL', RED]);
     if (!readout.onGround && terrainClear < 0) list.push(['PULL UP', RED]);
     if (readout.kt > 158) list.push(['OVERSPEED', RED]);
-    if (info?.ash) list.push(['ASH INGESTION · POWER LIMITED', '#ff9a5c']);
+    if (info?.smoke) list.push(['SMOKE IN THE ENGINE · CLIMB OUT', '#ff9a5c']);
+    else if (info?.ash) list.push(['ASH INGESTION · POWER LIMITED', '#ff9a5c']);
+    if (info?.scooping) list.push([`SCOOPING · TANK ${Math.round(info.water * 100)}%`, '#8fd8ff']);
     else if (readout.engine < 0.6 && readout.engine > 0) list.push([`ENGINE DAMAGED · ${Math.round(readout.engine * 100)}% POWER`, '#ff9a5c']);
     if (readout.fuel < 0.12 && readout.fuel > 0) list.push(['LOW FUEL', AMBER]);
     if (readout.fuel <= 0) list.push(['NO FUEL — GLIDE', RED]);
